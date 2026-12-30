@@ -1,231 +1,162 @@
-import 'dart:convert';
-import 'dart:io';
-import 'dart:typed_data';
-
-import 'package:flutter/material.dart';
-import 'package:flutter_socket_io/flutter_socket_io.dart';
-import 'package:flutter_socket_io/socket_io_manager.dart';
-import 'package:flutter_web_socket_app_demo/message.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:socket_io_client/socket_io_client.dart' as io;
+
+import 'chat_socket.dart';
+import 'message.dart';
 
 class ChatPage extends StatefulWidget {
+  const ChatPage({super.key});
+
   @override
-  _ChatPageState createState() => _ChatPageState();
+  State<ChatPage> createState() => _ChatPageState();
 }
 
 class _ChatPageState extends State<ChatPage> {
-  SocketIO socketIO;
-  List<Message> messages;
-
-  double height, width;
-  TextEditingController textController;
-  ScrollController scrollController;
-  PickedFile _image;
+  late final io.Socket socket;
+  final messages = <Message>[];
+  final textController = TextEditingController();
+  final scrollController = ScrollController();
   final picker = ImagePicker();
-
-  Future getImage() async {
-    final pickedFile = await picker.getImage(
-        source: ImageSource.camera, maxHeight: 250.0, maxWidth: 250.0);
-
-    setState(() {
-      _image = PickedFile(pickedFile.path);
-      _sendImageMessage2();
-    });
-  }
 
   @override
   void initState() {
-    //Initializing the message list
-    messages = List<Message>();
-
-    //Initializing the TextEditingController and ScrollController
-    textController = TextEditingController();
-    scrollController = ScrollController();
-    //Creating the socket
-    socketIO = SocketIOManager().createSocketIO(
-      'http://192.168.1.94:3000',
-      '/',
-    );
-    //Call init before doing anything with socket
-    socketIO.init();
-    //Subscribe to an event to listen to
-    socketIO.subscribe('receive_message', (jsonData) {
-      //Convert the JSON data received into a Map
-      Map<String, dynamic> data = json.decode(jsonData);
-      if (data['img'] != null) {
-        this.setState(() => messages.add(new Message(null, data['img'])));
-      } else {
-        this.setState(() => messages.add(new Message(data['message'], null)));
-      }
-      scrollController.animateTo(
-        scrollController.position.maxScrollExtent,
-        duration: Duration(milliseconds: 600),
-        curve: Curves.ease,
-      );
-    });
-    //Connect to the socket
-    socketIO.connect();
     super.initState();
+    socket = chatSocket(chatUrl, _append);
+    socket.onConnect(_connectionChanged);
+    socket.onDisconnect(_connectionChanged);
+    socket.connect();
   }
 
-  Widget buildSingleMessage(int index) {
-    Message myMessage = messages[index];
+  void _connectionChanged(dynamic _) {
+    if (mounted) setState(() {});
+  }
 
-    if (myMessage.base64Image != null) {
-      return Container(
-        alignment: Alignment.centerLeft,
-        child: Container(
-          padding: const EdgeInsets.all(20.0),
-          margin: const EdgeInsets.only(bottom: 20.0, left: 20.0),
-          decoration: BoxDecoration(
-            color: Colors.deepPurple,
-            borderRadius: BorderRadius.circular(20.0),
-          ),
-          child: Image.memory(getImageFromBase64(myMessage.base64Image)),
-        ),
+  @override
+  void dispose() {
+    socket.dispose();
+    textController.dispose();
+    scrollController.dispose();
+    super.dispose();
+  }
+
+  void _append(Message message) {
+    if (!mounted) return;
+    setState(() => messages.add(message));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && scrollController.hasClients) {
+        scrollController.animateTo(
+          scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.ease,
+        );
+      }
+    });
+  }
+
+  void _send(Message message) {
+    sendMessage(socket, message);
+    _append(message);
+  }
+
+  void _sendText() {
+    final text = textController.text.trim();
+    if (text.isEmpty || !socket.connected) return;
+    _send(Message.text(text));
+    textController.clear();
+  }
+
+  Future<void> _takePhoto() async {
+    try {
+      final photo = await picker.pickImage(
+        source: ImageSource.camera,
+        maxHeight: 250,
+        maxWidth: 250,
       );
-    } else {
-      return Container(
-        alignment: Alignment.centerLeft,
-        child: Container(
-          padding: const EdgeInsets.all(20.0),
-          margin: const EdgeInsets.only(bottom: 20.0, left: 20.0),
-          decoration: BoxDecoration(
-            color: Colors.deepPurple,
-            borderRadius: BorderRadius.circular(20.0),
-          ),
-          child: Text(
-            myMessage.text,
-            style: TextStyle(color: Colors.white, fontSize: 15.0),
-          ),
-        ),
-      );
+      if (photo == null || !mounted) return;
+      final bytes = await photo.readAsBytes();
+      if (!mounted) return;
+      if (socket.connected) {
+        _send(Message.image(bytes));
+      } else {
+        _showError('Disconnected. Photo was not sent.');
+      }
+    } catch (error) {
+      if (mounted) _showError('Could not send photo: $error');
     }
   }
 
-  Widget buildMessageList() {
-    return Container(
-      height: height * 0.6,
-      width: width,
-      child: ListView.builder(
-        controller: scrollController,
-        itemCount: messages.length,
-        itemBuilder: (BuildContext context, int index) {
-          return buildSingleMessage(index);
-        },
-      ),
-    );
+  void _showError(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Widget buildChatInput() {
-    return Container(
-      width: width * 0.7,
-      padding: const EdgeInsets.all(2.0),
-      margin: const EdgeInsets.only(left: 40.0),
-      child: TextField(
-        decoration: InputDecoration.collapsed(
-          hintText: 'Send a message...',
+  Widget _bubble(Message message) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        margin: const EdgeInsets.only(bottom: 20, left: 20),
+        decoration: BoxDecoration(
+          color: Colors.deepPurple,
+          borderRadius: BorderRadius.circular(20),
         ),
-        controller: textController,
-      ),
-    );
-  }
-
-  Widget buildSendButton() {
-    return FloatingActionButton(
-      backgroundColor: Colors.deepPurple,
-      onPressed: () {
-        //Check if the textfield has text or not
-        if (textController.text.isNotEmpty) {
-          //Send the message as JSON data to send_message event
-          socketIO.sendMessage(
-              'send_message', json.encode({'message': textController.text}));
-          //Add the message to the list
-          this.setState(() => messages.add(Message(textController.text, null)));
-          textController.text = '';
-          //Scrolldown the list to show the latest message
-          scrollController.animateTo(
-            scrollController.position.maxScrollExtent,
-            duration: Duration(milliseconds: 600),
-            curve: Curves.ease,
-          );
-        }
-      },
-      child: Icon(
-        Icons.send,
-        size: 30,
-      ),
-    );
-  }
-
-  Widget buildInputArea() {
-    return Container(
-      height: height * 0.1,
-      width: width,
-      child: Row(
-        children: <Widget>[
-          buildChatInput(),
-          buildSendButton(),
-        ],
+        child: message.image == null
+            ? Text(
+                message.text!,
+                style: const TextStyle(color: Colors.white, fontSize: 15),
+              )
+            : Image.memory(
+                message.image!,
+                errorBuilder: (_, _, _) =>
+                    const Icon(Icons.broken_image, color: Colors.white),
+              ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    height = MediaQuery.of(context).size.height;
-    width = MediaQuery.of(context).size.width;
-
-    return Scaffold(body: SafeArea(
-      child: LayoutBuilder(builder: (context, constraints) {
-        return SingleChildScrollView(
-            child: ConstrainedBox(
-                constraints: BoxConstraints(
-                    minWidth: constraints.maxWidth,
-                    minHeight: constraints.maxHeight),
-                child: IntrinsicHeight(
-                  child: Column(mainAxisSize: MainAxisSize.max, children: [
-                    Padding(
-                      padding: EdgeInsets.only(top: 6.0),
-                    ),
-                    Expanded(
-                      child: Container(
-                        child: buildMessageList(),
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            if (!socket.connected) const Text('Connecting to chat…'),
+            Expanded(
+              child: ListView.builder(
+                controller: scrollController,
+                itemCount: messages.length,
+                itemBuilder: (_, index) => _bubble(messages[index]),
+              ),
+            ),
+            ElevatedButton(
+              onPressed: socket.connected ? _takePhoto : null,
+              child: const Text('Image'),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: textController,
+                      decoration: const InputDecoration.collapsed(
+                        hintText: 'Send a message...',
                       ),
+                      onSubmitted: (_) => _sendText(),
                     ),
-                    RaisedButton(
-                      child: Text("Image"),
-                      onPressed: getImage,
-                    ),
-                    buildInputArea(),
-                  ]),
-                )));
-      }),
-    ));
-  }
-
-  void _sendImageMessage2() {
-    if (_image.path != null) {
-      //trying something no luck
-      Future<Uint8List> bytesImage = _image.readAsBytes();
-      bytesImage.then((value) => sendFunc(value));
-    }
-  }
-
-  getImageFromBase64(value) {
-    return base64Decode(value);
-  }
-
-  String base64Encode(List<int> value) => base64.encode(value);
-  Uint8List base64Decode(String source) => base64.decode(source);
-
-  void sendFunc(value) {
-    String base64 = base64Encode(value);
-
-    //sending messaget to another device via socket io
-    socketIO.sendMessage('send_message', json.encode({'img': base64}));
-
-    //this is the inline preview
-    this.setState(() => messages.add(Message(null, base64)));
+                  ),
+                  IconButton.filled(
+                    tooltip: 'Send',
+                    onPressed: socket.connected ? _sendText : null,
+                    icon: const Icon(Icons.send),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

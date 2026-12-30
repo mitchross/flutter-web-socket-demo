@@ -1,13 +1,15 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_web_socket_app_demo/chatpage.dart';
+import 'package:material_ui/material_ui.dart';
 
-void main() => runApp(DemoApp());
+import 'chatpage.dart';
+
+void main() => runApp(const DemoApp());
 
 class DemoApp extends StatelessWidget {
+  const DemoApp({super.key});
+
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return const MaterialApp(
       debugShowCheckedModeBanner: false,
       home: ChatPage(),
     );

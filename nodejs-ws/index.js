@@ -1,23 +1,19 @@
-
 const app = require('express')()
-const port = 3000
 const http = require('http').createServer(app)
-console.log("started")
+const { Server } = require('socket.io')
+const socketio = new Server(http, { allowEIO3: true })
 
 app.get('/', (req, res) => {
     res.send("Node Server is running. Yay!!")
 })
 
-//Socket Logic
-const { Server } = require('socket.io')
-const socketio = new Server(http, { allowEIO3: true })
-
-socketio.on("connection", (userSocket) => {
-    console.log('a user connected');
-    userSocket.on("send_message", (data) => {
-        console.log(data);
-        userSocket.broadcast.emit("receive_message", data)
+socketio.on('connection', (socket) => {
+    socket.on('send_message', (data) => {
+        socket.broadcast.emit('receive_message', data)
     })
 })
 
-http.listen(port)
+const host = process.env.HOST || '127.0.0.1'
+http.listen(Number(process.env.PORT || 3000), host, () => {
+    console.log(`Listening on http://${host}:${http.address().port}`)
+})
