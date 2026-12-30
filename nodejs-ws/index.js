@@ -9,7 +9,8 @@ app.get('/', (req, res) => {
 })
 
 //Socket Logic
-const socketio = require('socket.io')(http)
+const { Server } = require('socket.io')
+const socketio = new Server(http, { allowEIO3: true })
 
 socketio.on("connection", (userSocket) => {
     console.log('a user connected');
