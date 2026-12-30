@@ -41,5 +41,34 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<false/>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneClassName</key>
+					<string>UIWindowScene</string>
+					<key>UISceneConfigurationName</key>
+					<string>flutter</string>
+					<key>UISceneDelegateClassName</key>
+					<string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
+					<key>UISceneStoryboardFile</key>
+					<string>Main</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Choose a photo or video to preview in the picker.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a chat photo or capture media in the picker.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Record sound with videos in the picker.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Connect to the demo chat server on your network.</string>
 </dict>
 </plist>
